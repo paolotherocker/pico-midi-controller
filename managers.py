@@ -320,10 +320,6 @@ class SnapManager:
     def value(self) -> int:
         return self._value
 
-    def display_str(self) -> str:
-        """"Sn" followed by a space and the snap number, e.g. "Sn 3"."""
-        return "Sn {}".format(self._value)
-
     def pattern(self, led_mode: LEDMode) -> Pattern:
         """LED pattern for a SNAP group: the active snap's own pattern
         for the active group, the shared passive pattern otherwise."""
@@ -366,11 +362,6 @@ class PresetManager:
     def value(self) -> int:
         return self._value
 
-    def display_str(self) -> str:
-        """"P" in the second position and the preset number in the last,
-        e.g. " P 1" or " P12"."""
-        return " P{:>2d}".format(self._value)
-
 
 class LooperManager:
     """State machine for the loop transport: record, play, overdub, and
@@ -382,20 +373,11 @@ class LooperManager:
     _OVERDUBBING = 3
     _STOPPED = 4
 
-    # Four-character, 7-segment friendly labels.
-    _TXT_REC = "rEC "
-    _TXT_PLAY = "PLAY"
-    _TXT_OVERDUB = "OdUb"
-    _TXT_STOP = "StOP"
-    _TXT_CLEAR = "CLr "
-    _TXT_UNDO = "UndO"
-
     def __init__(self, midi_map: MidiMap, pattern_map: PatternMap):
         self.midi_map = midi_map
         self.pattern_map = pattern_map
         self.state = self._EMPTY
         self._msg = midi_map.LOOPER_UNDO
-        self._text = self._TXT_STOP
 
     def _message_for(self, control_action: ControlAction) -> Message:
         """MidiMap message for a looper action, or None if unassigned."""
@@ -430,12 +412,6 @@ class LooperManager:
             elif self.state == self._OVERDUBBING:
                 self.state = self._PLAYING
             self._msg = self.midi_map.LOOPER_RO
-            if self.state == self._RECORDING:
-                self._text = self._TXT_REC
-            elif self.state == self._OVERDUBBING:
-                self._text = self._TXT_OVERDUB
-            else:
-                self._text = self._TXT_PLAY
 
         elif control_action == ControlAction.LOOPER_STOP_PLAY:
             if self.state in (
@@ -447,18 +423,13 @@ class LooperManager:
             elif self.state == self._STOPPED:
                 self.state = self._PLAYING
             self._msg = self.midi_map.LOOPER_SP
-            self._text = (
-                self._TXT_PLAY if self.state == self._PLAYING else self._TXT_STOP
-            )
 
         elif control_action == ControlAction.LOOPER_CLEAR:
             self.state = self._EMPTY
             self._msg = self.midi_map.LOOPER_CLEAR
-            self._text = self._TXT_CLEAR
 
         else:  # ControlAction.LOOPER_UNDO -- does not change the transport state.
             self._msg = self.midi_map.LOOPER_UNDO
-            self._text = self._TXT_UNDO
 
     def msg(self) -> Message:
         """Message for the most recent looper action.
@@ -469,12 +440,6 @@ class LooperManager:
         if self._msg is None:
             raise ValueError("looper action has no message assigned")
         return self._msg
-
-    def display_str(self) -> str:
-        """Label for the latest loop command: "rEC ", "PLAY", "OdUb",
-        "StOP", "CLr " or "UndO". Shows the resulting state for record
-        and stop/play."""
-        return self._text
 
     def pattern(self) -> Pattern:
         if self.state == self._RECORDING:
@@ -569,11 +534,6 @@ class StompManager:
             raise ValueError("stomp {} has no message assigned".format(self._last + 1))
         return msg
 
-    def display_str(self) -> str:
-        """"t", the stomp number, a space and the state (1 on, 0 off),
-        e.g. "t2 1"."""
-        return "t{} {}".format(self._last + 1, int(self._states[self._last]))
-
     def pattern(self, led_mode: LEDMode) -> Pattern:
         """LED pattern for a stomp: its own pattern while on, off
         otherwise."""
@@ -584,7 +544,7 @@ class StompManager:
 
 
 class ValueParam:
-    """A value target with a display label, MIDI CC number, and range."""
+    """A value target with a label, MIDI CC number, and range."""
 
     def __init__(
         self,
@@ -598,7 +558,7 @@ class ValueParam:
     ):
         """
         Args:
-            label (str): Single character shown on the display, e.g. "V".
+            label (str): Short name for the target, e.g. "V".
             cc (int): MIDI CC controller number.
             min_value (int, optional): Lower bound. Defaults to 0.
             max_value (int, optional): Upper bound. Defaults to 100.
@@ -679,8 +639,3 @@ class ValueManager:
             controller=param.cc,
             value=param.value,
         )
-
-    def display_str(self) -> str:
-        """Formatted display string, e.g. "V068"."""
-        param = self.params[self._index]
-        return "{}{:3d}".format(param.label, param.value)
