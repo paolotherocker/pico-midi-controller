@@ -8,9 +8,10 @@ from control_hardware import ControlAction, LEDMode
 # Main loop interval (ms)
 UPDATE_INTERVAL = 5
 
-# Display (GPIO)
-P_DISP_DIO = 18
-P_DISP_CLK = 19
+# TM1637 Display GPIO
+P_TM1637_DIO = 18
+P_TM1637_CLK = 19
+TM_1637_BRIGHTNESS = 2
 
 # NeoPixels: data pin (GPIO), pixels per strip, number of strips
 P_NP = 22
@@ -30,6 +31,16 @@ P_MENU_BUTTONS = [10, 11]
 
 # USB MIDI device name shown on the host
 MIDI_PRODUCT_STR = "Pico Midi Controller"
+
+# How long (ms) a command message stays on the display
+DISPLAY_HANG_MS = 500
+
+# Send a mode message every time a snap message is sent
+SEND_MODE_MSG = False
+
+# Snap (1-8) active at start-up and after every preset change
+DEFAULT_SNAP = 5
+
 
 # Each entry is any Message (e.g. ControlChange, ProgramChange) and carries
 # its own channel. The channel argument is the default for value targets.
@@ -109,11 +120,6 @@ LED_MAP = [
     LEDMode.SNAP_1_2,
 ]
 
-# Send a mode message every time a snap message is sent
-SEND_MODE_MSG = False
-
-# Snap (1-8) active at start-up and after every preset change
-DEFAULT_SNAP = 5
 
 # Rotary encoder value targets
 VALUE_PARAMS = [
@@ -123,6 +129,3 @@ VALUE_PARAMS = [
     # ValueParam(label="A", cc=12, min_value=0, max_value=127, initial=0),  # Param A
     # ValueParam(label="B", cc=13, min_value=0, max_value=127, initial=0),  # Param B
 ]
-
-# How long (ms) a command message stays on the display
-DISPLAY_HANG_MS = 500

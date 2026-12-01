@@ -36,8 +36,8 @@ from utils.neopixelmanager import NeoPixelManager, Solid, Off
 from utils.midi import MidiUsb, ControlChange
 
 # --- Pins (must match main.py) ---
-P_DISP_DIO = 18
-P_DISP_CLK = 19
+P_TM1637_DIO = 18
+P_TM1637_CLK = 19
 P_NP = 22
 NP_STRIP_LEN = 8
 NP_STRIP_NUM = 4
@@ -61,7 +61,7 @@ ENC_SW_CC = 40
 ENC_ROTATE_CC = 50
 
 # --- Hardware setup ---
-display = TM1637(clk=Pin(P_DISP_CLK), dio=Pin(P_DISP_DIO))
+display = TM1637(clk=Pin(P_TM1637_CLK), dio=Pin(P_TM1637_DIO))
 display.brightness(3)
 
 np_array = NeoPixelManager(pin_id=P_NP, n=NP_STRIP_LEN * NP_STRIP_NUM)

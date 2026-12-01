@@ -20,6 +20,7 @@ Pin numbers, group sizes and the USB product name are constants at the top of `m
 | --- | --- |
 | `main.py` | Pin assignments, MIDI map, LED patterns, switch assignments and the main loop. This is the file you edit to configure the controller. |
 | `midi_controller.py` | `MidiController`: polls the controls, dispatches actions, queues and sends MIDI, refreshes LEDs and display. |
+| `display.py` | `Display` interface (`refresh`, `show_error`) and `Tm1637Display` for the four-digit display. |
 | `control_hardware.py` | `ControlAction`, `LEDMode`, `ControlButton` and `ControlEncoder`. |
 | `managers.py` | State for SNAP groups, presets, looper, stomps and value targets, plus `MidiMap`, `PatternMap`, `ValueParam` and `ConfigError`. |
 | `hardware_test.py` | Standalone self-test for every input, the display, the NeoPixels and USB MIDI. |
@@ -100,17 +101,17 @@ All commands are `ControlAction` members. Message values come from the `MidiMap`
 | Command | Effect | MIDI sent (default) | Display |
 | --- | --- | --- | --- |
 | `NONE` | Does nothing. | None. | None. |
-| `SNAP_1_2` | Selects SNAP group 1/2. | CC 24, value 1 or 2. | `Sn 1` or `Sn 2` |
-| `SNAP_3_4` | Selects SNAP group 3/4. | CC 24, value 3 or 4. | `Sn 3` or `Sn 4` |
-| `SNAP_5_6` | Selects SNAP group 5/6. | CC 24, value 5 or 6. | `Sn 5` or `Sn 6` |
-| `SNAP_7_8` | Selects SNAP group 7/8. | CC 24, value 7 or 8. | `Sn 7` or `Sn 8` |
-| `PRESET_UP` | Next preset, wrapping from the last to 1. | CC 20, value 1, then CC 24, value 1. | ` P n` |
-| `PRESET_DOWN` | Previous preset, wrapping from 1 to the last. | CC 20, value 2, then CC 24, value 1. | ` P n` |
-| `LOOPER_REC_OD` | Record, then play, then overdub, toggling between play and overdub. | CC 25, value 1. | `rEC `, `PLAY` or `OdUb` |
-| `LOOPER_STOP_PLAY` | Stops while recording, playing or overdubbing; plays when stopped. | CC 25, value 2. | `PLAY` or `StOP` |
-| `LOOPER_CLEAR` | Clears the loop and returns to empty. | CC 25, value 3. | `CLr ` |
-| `LOOPER_UNDO` | Sends undo; the transport state is unchanged. | CC 25, value 4. | `UndO` |
-| `STOMP_1` to `STOMP_4` | Toggles the stomp on or off. | CC 26 to 29 for stomps 1 to 4, value 127 (on) or 0 (off). | `t1 1` (on) or `t1 0` (off), with the stomp number in place of 1 |
+| `SNAP_1_2` | Selects SNAP group 1/2. | CC 24, value 1 or 2. | None. |
+| `SNAP_3_4` | Selects SNAP group 3/4. | CC 24, value 3 or 4. | None. |
+| `SNAP_5_6` | Selects SNAP group 5/6. | CC 24, value 5 or 6. | None. |
+| `SNAP_7_8` | Selects SNAP group 7/8. | CC 24, value 7 or 8. | None. |
+| `PRESET_UP` | Next preset, wrapping from the last to 1. | CC 20, value 1, then CC 24, value 1. | None. |
+| `PRESET_DOWN` | Previous preset, wrapping from 1 to the last. | CC 20, value 2, then CC 24, value 1. | None. |
+| `LOOPER_REC_OD` | Record, then play, then overdub, toggling between play and overdub. | CC 25, value 1. | None. |
+| `LOOPER_STOP_PLAY` | Stops while recording, playing or overdubbing; plays when stopped. | CC 25, value 2. | None. |
+| `LOOPER_CLEAR` | Clears the loop and returns to empty. | CC 25, value 3. | None. |
+| `LOOPER_UNDO` | Sends undo; the transport state is unchanged. | CC 25, value 4. | None. |
+| `STOMP_1` to `STOMP_4` | Toggles the stomp on or off. | CC 26 to 29 for stomps 1 to 4, value 127 (on) or 0 (off). | None. |
 | `VALUE_UP` | Raises the selected value target by its step. | CC `cc` of the target, new value. | e.g. `V101` |
 | `VALUE_DOWN` | Lowers the selected value target by its step. | CC `cc` of the target, new value. | e.g. `V099` |
 | `VALUE_TOGGLE` | Selects the next value target, wrapping round. | CC of the new target, its current value. | e.g. `A  0` |
@@ -210,7 +211,7 @@ VALUE_PARAMS = [
 - `MidiMap` sets the channel and the CC numbers and values for SNAP, preset and looper messages, plus the optional `stomp_1_cc` to `stomp_4_cc`. Values are clamped to 0 to 127 and the channel to 0 to 15. Unset stomp CCs are `None`.
 - `PatternMap` sets a NeoPixel pattern for each of the eight active SNAP states, the shared passive SNAP state, the five looper states and the four stomp-on states (`stomp_1` to `stomp_4`). Unset patterns stay off. Patterns (`Solid`, `Off`, `Pulse`, `Flash`, `Wave`) come from `utils.neopixelmanager`.
 - `LED_MAP` lists one `LEDMode` per NeoPixel group, in order: `SNAP_1_2`, `SNAP_3_4`, `SNAP_5_6`, `SNAP_7_8`, `LOOPER`, or `STOMP_1` to `STOMP_4`. A group is only repainted when its pattern changes, so animations are not restarted every frame.
-- `display_hang_ms` sets how long each command message stays on the display. The display is blank otherwise.
+- The display normally shows `pp s`, the preset right-aligned in two characters and the snap number, for example ` 3 5` or `12 8`. Presets above 99 show as 99. A value command shows its target as the label and a three-character value, for example `V 68`, and returns to the preset and snap after `hang_ms` (`DISPLAY_HANG_MS` in the configuration). Looper and stomp commands do not change the display. To support another display type, subclass `Display` and implement `refresh` and `show_error`; all behaviour lives in the subclass.
 
 Outgoing messages are queued (256 entries) and sent one every 8 ms.
 
