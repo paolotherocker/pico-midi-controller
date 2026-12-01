@@ -6,7 +6,7 @@ accordingly.
 
 import time
 from collections import deque
-from displays import Display
+from tm1637 import TM1637
 from utils.neopixelmanager import NeoPixelManager, Off
 from utils.midi import Message, MidiUsb
 from control_hardware import (
@@ -33,12 +33,14 @@ MIDI_INTERVAL_MS = 8
 
 class MidiController:
     """Generates MIDI messages from control hardware, sends them over
-    USB, and refreshes the LEDs and display. The display content is
-    decided by the Display back-end from the current state and action.
-    The current snap is sent shortly after the USB MIDI connection
+    USB, and refreshes the LEDs and display. The display is blank except
+    for a short message after each command. The current snap is sent,
+    and shown on the display, shortly after the USB MIDI connection
     opens."""
 
     _MSG_QUEUE_MAXLEN = 256
+
+    _BLANK = "    "
 
     # Delay between the USB connection opening and the current snap being
     # sent, so the host application can attach to the port first.
@@ -76,7 +78,7 @@ class MidiController:
         self,
         control_buttons: list[ControlButton],
         np: NeoPixelManager,
-        display: Display,
+        display: TM1637,
         midi_map: MidiMap,
         midi_usb: MidiUsb = None,
         preset_num: int = 8,
@@ -85,13 +87,14 @@ class MidiController:
         led_map: list[LEDMode] = None,
         control_encoder: ControlEncoder = None,
         value_params: list[ValueParam] = None,
+        display_hang_ms: int = 1000,
         default_snap: int = 1,
     ):
         """
         Args:
             control_buttons (list[ControlButton]): Buttons to poll.
             np (NeoPixelManager): NeoPixel array manager.
-            display (Display): Display back-end.
+            display (TM1637): Display manager.
             midi_map (MidiMap): MIDI channel and CC configuration.
             midi_usb (MidiUsb, optional): USB MIDI output used to send
                 queued messages. If None, messages are printed to the
@@ -107,13 +110,16 @@ class MidiController:
                 Defaults to None.
             value_params (list[ValueParam], optional): Value targets.
                 Defaults to None.
+            display_hang_ms (int, optional): How long the message for a
+                command stays on the display, in milliseconds. Defaults
+                to 1000.
             default_snap (int, optional): Snap (1-8) active at start-up
                 and after every preset change. Defaults to 1.
 
         Raises:
             RuntimeError: If the configuration is invalid, or the message
                 queue overflows during operation. All NeoPixel groups are
-                turned off and the display shows the error code (see
+                turned off and the display shows "E<code>" (see
                 ConfigError) before raising.
         """
         self.np = np
@@ -122,6 +128,7 @@ class MidiController:
         self.pattern_map = pattern_map
         self.send_mode_msg = send_mode_msg
         self.led_map = led_map or []
+        self.display_hang_ms = display_hang_ms
 
         # Tracks the Pattern instance last applied to each NeoPixel group,
         # so set_pattern() is only called on an actual change. Calling it
@@ -148,6 +155,12 @@ class MidiController:
         self.looper = LooperManager(midi_map=midi_map, pattern_map=pattern_map)
         self.stomp = StompManager(midi_map=midi_map, pattern_map=pattern_map)
 
+        # Message for the latest command and when it was posted. A new
+        # command replaces it and restarts the timeout.
+        self._message: str = None
+        self._message_ms: int = 0
+        self._display_shown = self._BLANK
+
         self._hardware: list[Control] = list(control_buttons)
         if control_encoder is not None:
             self._hardware.append(control_encoder)
@@ -163,6 +176,9 @@ class MidiController:
         self._usb_was_open: bool = False
         self._usb_open_ms: int = 0
         self._snap_sync_pending: bool = False
+
+        self.display.brightness(3)
+        self.display.show(self._BLANK)
 
     def _configured_actions(
         self, control_buttons: list[ControlButton], control_encoder: ControlEncoder
@@ -183,7 +199,7 @@ class MidiController:
         display, and halts."""
         self.np.clear()
         self.np.write()
-        self.display.show_error(code)
+        self.display.show("E{:03d}".format(code))
         raise RuntimeError("MidiController error E{:03d}".format(code))
 
     def _validate_config(
@@ -223,6 +239,11 @@ class MidiController:
             if action in configured and not self.looper.is_assigned(action):
                 self._fail(ConfigError.LOOPER_UNCONFIGURED)
 
+    def _post_message(self, text: str):
+        """Replaces the display message and restarts its timeout."""
+        self._message = text
+        self._message_ms = time.ticks_ms()
+
     def _queue_snap(self):
         """Queues the current snap message, preceded by the mode message
         when send_mode_msg is set."""
@@ -237,25 +258,30 @@ class MidiController:
 
         if action in self._SNAP_ACTIONS:
             self.snap.exec_action(action)
+            self._post_message(self.snap.display_str())
             self._queue_snap()
 
         elif action in (ControlAction.PRESET_UP, ControlAction.PRESET_DOWN):
             self.preset.exec_action(action)
+            self._post_message(self.preset.display_str())
             self.msg_queue.append(self.preset.msg())
             self.snap.reset()
             self.msg_queue.append(self.snap.msg())
 
         elif action in self._LOOPER_ACTIONS:
             self.looper.exec_action(action)
+            self._post_message(self.looper.display_str())
             self.msg_queue.append(self.looper.msg())
 
         elif action in self._STOMP_ACTIONS:
             self.stomp.exec_action(action)
+            self._post_message(self.stomp.display_str())
             self.msg_queue.append(self.stomp.msg())
 
         elif action in self._VALUE_ACTIONS:
             if self.value:
                 self.value.exec_action(action)
+                self._post_message(self.value.display_str())
                 self.msg_queue.append(self.value.msg())
 
         if len(self.msg_queue) >= self._MSG_QUEUE_MAXLEN:
@@ -279,10 +305,21 @@ class MidiController:
                 self.np.set_pattern(pattern=pattern, subset_id=np_id)
                 self._led_pattern[np_id] = pattern
 
-    def _refresh_display(self, action: ControlAction):
-        """Passes the action from this update, and the current preset and
-        snap, to the display back-end, which decides what to show."""
-        self.display.show_state(action, self.preset.value(), self.snap.value())
+    def is_display_active(self) -> bool:
+        """True if a command message was posted within the last
+        display_hang_ms."""
+        if self._message is None:
+            return False
+        return time.ticks_diff(time.ticks_ms(), self._message_ms) < self.display_hang_ms
+
+    def _refresh_display(self):
+        """Shows the current message while active, and blanks the
+        display otherwise. Only writes to the display when the text
+        changes, to keep the bit-banged TM1637 bus quiet."""
+        text = self._message if self.is_display_active() else self._BLANK
+        if text != self._display_shown:
+            self.display.show(text)
+            self._display_shown = text
 
     def _send(self, msg: Message):
         """Sends a message over USB if open, or prints it when no USB
@@ -293,9 +330,10 @@ class MidiController:
             self.midi_usb.send_message(msg)
 
     def _sync_usb_state(self, now: int):
-        """Queues the current snap once the connection has been open for
-        _USB_SYNC_DELAY_MS, and cancels if it closes first. Without a USB
-        interface, the connection counts as open from the first update."""
+        """Queues the current snap and shows it on the display once the
+        connection has been open for _USB_SYNC_DELAY_MS, and cancels if
+        it closes first. Without a USB interface, the connection counts
+        as open from the first update."""
         is_open = self.midi_usb is None or self.midi_usb.is_open()
 
         if is_open and not self._usb_was_open:
@@ -310,26 +348,22 @@ class MidiController:
             and time.ticks_diff(now, self._usb_open_ms) >= self._USB_SYNC_DELAY_MS
         ):
             self._snap_sync_pending = False
+            self._post_message(self.snap.display_str())
             self._queue_snap()
 
     def update(self):
         """Polls the hardware once and refreshes the LEDs, display and
         MIDI output. Call every few milliseconds from the main loop.
-        Sends the current snap shortly after the USB connection opens.
-        If several controls report an action in one call, the last one
-        is passed to the display."""
+        Sends the current snap, and shows it on the display, shortly
+        after the USB connection opens."""
         now = time.ticks_ms()
         self._sync_usb_state(now)
 
-        action = ControlAction.NONE
         for ctrl in self._hardware:
-            ctrl_action = ctrl.update()
-            self._handle_action(ctrl_action)
-            if ctrl_action != ControlAction.NONE:
-                action = ctrl_action
+            self._handle_action(ctrl.update())
 
         self._refresh_leds()
-        self._refresh_display(action)
+        self._refresh_display()
 
         self.np.update()
         self.np.write()
