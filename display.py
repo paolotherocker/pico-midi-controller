@@ -90,7 +90,7 @@ class Tm1637Display(Display):
             text = "{}{:3d}".format(param.label, param.value)
         else:
             self._value_param = None
-            text = "{:>2d} {:d}".format(min(preset, self._MAX_PRESET), snap)
+            text = "{:>2d}-{:d}".format(min(preset, self._MAX_PRESET), snap)
         self._write(text)
 
     def show_error(self, code: int):
